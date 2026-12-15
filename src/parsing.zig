@@ -172,7 +172,7 @@ const InterruptLevel = enum(u32) {
     eof = 0,
 
     pub fn asInt(self: InterruptLevelSet) u32 {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 };
 
@@ -221,14 +221,15 @@ const InterruptLevelSet = struct {
             var braceIn = false;
             var eofIn = false;
 
-            for (info.fields) |field| {
-                const val = field.defaultValue() orelse @compileError("no value in tuple???A");
-                if (@TypeOf(val) != @EnumLiteral()) {
-                    const tName = @typeName(@TypeOf(val));
+            for (info.field_types, info.field_attrs) |ty, attrs| {
+                if (ty != @EnumLiteral()) {
+                    const tName = @typeName(ty);
                     @compileError("expected enum literal type for interrupt levels (sugar stuff), found " ++ tName);
                 }
 
-                const tag = @tagName(val);
+                const v: *const @EnumLiteral() = @ptrCast(attrs.default_value_ptr orelse @compileError("no default_value_ptr??? wut"));
+
+                const tag = @tagName(v.*);
 
                 const parenH = getHash("parenthesis");
                 const semiH = getHash("semicolon");
@@ -276,6 +277,15 @@ const InterruptLevelSet = struct {
         };
     }
 };
+
+test "comptime interrupt set construction" {
+    const expectEqual = std.testing.expectEqualDeep;
+
+    try expectEqual(InterruptLevelSet.init(.{ .eof, .parenthesis, .semicolon }), InterruptLevelSet{ .brace = false, .paren = true, .eof = true, .semi = true });
+    try expectEqual(InterruptLevelSet.init(.{ .parenthesis, .brace }), InterruptLevelSet{ .brace = true, .paren = true, .eof = false, .semi = false });
+    try expectEqual(InterruptLevelSet.init(.{}), InterruptLevelSet{ .brace = false, .paren = false, .eof = false, .semi = false });
+    try expectEqual(InterruptLevelSet.init(.{ .parenthesis, .brace, .eof, .semicolon }), InterruptLevelSet{ .brace = true, .paren = true, .eof = true, .semi = true });
+}
 
 fn isInterruptAtExact(sig: ParseInterruptSignal, target: InterruptLevel) bool {
     const PIS = ParseInterruptSignal;
@@ -1307,7 +1317,7 @@ fn functionCallOrVariableRule(ctx: Context, astgen: *AST, interruptSet: Interrup
             if (fieldName.token.tokenType != .identifier) {
                 // IDEN "." ...
                 // ------^
-                ctx.pushError(.{ .expectedToken = .{ .expected = .identifier } S);
+                ctx.pushError(.{ .expectedToken = .{ .expected = .identifier } });
                 break;
             }
             advance(ctx);
